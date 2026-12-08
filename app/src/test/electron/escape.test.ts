@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Opus//DECK App — Escape tests (R16/R17).
  *
  * Runs in a real Electron process. Creates a sandboxed BrowserView,

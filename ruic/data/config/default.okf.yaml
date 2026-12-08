@@ -1,0 +1,32 @@
+---
+id: ruic-default
+type: config
+version: 1
+status: approved
+---
+
+# Default RUIC configuration
+
+home: ~/.ruic
+bridge:
+  host: 127.0.0.1
+  port: 11435
+context:
+  coder_input_tokens: 4096
+  coder_output_reserve: 2048
+  coder_ctx: 6144
+  orchestrator_ctx: 8192
+pager:
+  cache_mb: 1536
+  approx_pages: 112000
+placement:
+  usable_budget_mb: 3482
+  phases:
+    planning: 2427
+    execution: 1405
+    escalation: 2475
+    both_resident: 3525
+backend:
+  default: offline-deterministic
+  embedded: llama-cpp-2 (optional feature "llama")
+  bridge: Ollama-compatible loopback API on 127.0.0.1:11435

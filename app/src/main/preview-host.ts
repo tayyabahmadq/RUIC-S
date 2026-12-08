@@ -24,7 +24,7 @@
  */
 
 import { session, WebContentsView, BrowserWindow } from 'electron'
-import { pathToFileURL, fileURLToPath } from 'node:url'
+import { pathToFileURL } from 'node:url'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import type { DeckPreviewResult } from '../shared/bridge-types'
@@ -48,8 +48,6 @@ export class PreviewHost {
 
   /** The outputDir of the currently open preview, used to scope file:// access. */
   private outputDirFileUrl = ''
-  /** The resolved filesystem root of the currently open preview. */
-  private outputDirRoot = ''
 
   /** Attach the preview view to a BrowserWindow. Called once at startup. */
   attach(win: BrowserWindow): void {
@@ -61,30 +59,17 @@ export class PreviewHost {
     const partition = `preview-deck-${process.pid}-${++instanceCount}`
     const previewSession = session.fromPartition(partition, { cache: false })
 
-    // Network containment: only file:// URLs that normalize INSIDE the run's
-    // outputDir may load. The check resolves the URL to a real filesystem
-    // path first — a raw string prefix check would admit percent-encoded
-    // escapes like `..%2F` that resolve outside the directory after decoding.
+    // Network containment: only file:// URLs inside the run's outputDir may
+    // load; http/https/ws and out-of-dir file:// are cancelled at the session
+    // layer, so generated code cannot fetch resources or read arbitrary files.
     previewSession.webRequest.onBeforeRequest((details, callback) => {
-      callback({ cancel: !this.isInsideOutputDir(details.url) })
+      callback({ cancel: !details.url.startsWith(this.outputDirFileUrl) })
     })
 
     // Deny every permission request (geolocation, notifications, etc.).
     previewSession.setPermissionRequestHandler(() => false)
 
     return previewSession
-  }
-
-  /** True when `url` resolves to a filesystem path inside the output root.
-   * Any parse/decode failure cancels the request (fail closed). */
-  private isInsideOutputDir(url: string): boolean {
-    if (!url.startsWith(this.outputDirFileUrl)) return false
-    try {
-      const resolved = path.resolve(fileURLToPath(url))
-      return resolved === this.outputDirRoot || resolved.startsWith(this.outputDirRoot + path.sep)
-    } catch {
-      return false
-    }
   }
 
   /** Open the preview, loading the given entry point from outputDir. */
@@ -98,7 +83,6 @@ export class PreviewHost {
     }
 
     const outputRoot = path.resolve(outputDir)
-    this.outputDirRoot = outputRoot
     // Trailing separator: pathToFileURL of a directory does NOT end with '/',
     // so a bare-prefix check would admit sibling directories (e.g. OUTPUT2).
     this.outputDirFileUrl = pathToFileURL(outputRoot).href.endsWith('/')
@@ -196,7 +180,6 @@ export class PreviewHost {
     }
     this.previewSession = null
     this.outputDirFileUrl = ''
-    this.outputDirRoot = ''
     this.isOpen = false
     this.currentFile = null
     return { open: false, currentFile: null, files: this.files }

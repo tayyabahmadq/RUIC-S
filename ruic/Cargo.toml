@@ -1,0 +1,42 @@
+[package]
+name = "ruic"
+version = "1.0.0"
+edition = "2021"
+description = "RUIC - local-first, specification-driven code generation agent (Master Plan v1.1), bridged with the Opus//DECK Control Deck"
+license = "Apache-2.0"
+
+[[bin]]
+name = "ruic"
+path = "src/main.rs"
+
+[[bin]]
+name = "ruic-deck"
+path = "src/bin/ruic-deck.rs"
+
+[lib]
+name = "ruic"
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = "1"
+chrono = { version = "0.4", features = ["serde"] }
+clap = { version = "4", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+serde_yaml = "0.9"
+sha2 = "0.10"
+# Native desktop Control Deck. OpenGL backend keeps the dependency tree small
+# and works without a Vulkan/DX12 stack; default features are disabled to drop
+# the web/winit extras we do not use.
+eframe = { version = "0.38", default-features = false, features = ["glow", "default_fonts"] }
+egui = "0.38"
+
+[features]
+default = []
+# Enables the embedded llama.cpp backend. Requires the llama-cpp-2 crate and a
+# native llama.cpp build; disabled by default so the offline deterministic
+# backend keeps the binary buildable on machines without a GPU or native deps.
+llama = []
+
+[dev-dependencies]
+tempfile = "3"

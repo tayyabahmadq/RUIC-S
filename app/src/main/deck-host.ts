@@ -558,10 +558,6 @@ export class DeckHost {
           return { ok: true, data: await this.crewHealth() }
         case 'preview':
           return { ok: true, data: await this.previewAction(command.payload) }
-        default:
-          // Unknown command types are rejected explicitly instead of falling
-          // out of the switch and returning an undefined response shape.
-          return { ok: false, error: `unknown command: ${String((command as { type?: unknown }).type)}` }
       }
     } catch (err) {
       return { ok: false, error: messageOf(err) }

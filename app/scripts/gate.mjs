@@ -34,10 +34,7 @@ const baselinePath = path.join(root, 'scripts', 'engine-baseline.txt')
 // [E1-RF], [E2-B3], [E3-B2] and [E3R-B1].
 // Common-S v2 re-freeze (sanctioned engine phase: Brain/Laya/Zeak/Dept2 +
 // exit-path contracts + handoff re-queue). Regenerated via scripts/refreeze.mjs.
-// v1.0.0 re-freeze (DECISIONS.log reconstructed from the documented record —
-// the working-tree copy was lost and never committed; its absence failed the
-// R14 governance tests). Regenerated via scripts/refreeze.mjs.
-const EXPECTED_AGGREGATE = '9049E698B8F12C81AAD99A11B7A13F57EFA597562F66C01A09E4C410BD2263A2'
+const EXPECTED_AGGREGATE = '2B40E852F72047671E79BB33607404888C9A247DB2A907BA2581E9C5F2E67B4D'
 // Common-S v2: the gate asserts ALL tests pass, not an exact count — an
 // exact number went stale with every added test. Counts stay visible above.
 const EXPECTED_ENGINE_TESTS = null

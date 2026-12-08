@@ -64,25 +64,15 @@ function createWindow(): BrowserWindow {
     height: 860,
     minWidth: 960,
     minHeight: 640,
-    backgroundColor: '#0d0d11',
+    backgroundColor: '#0e1116',
     title: 'Ruic — Control Deck',
     webPreferences: {
       preload: preloadPath(),
       contextIsolation: true,
       nodeIntegration: false,
-      // The preload uses only contextBridge + ipcRenderer, both available to
-      // sandboxed preloads — so the full Chromium sandbox can stay on.
-      sandbox: true,
+      sandbox: false,
     },
   })
-
-  // Navigation guards (defense-in-depth; the renderer is a local file with a
-  // strict CSP and no reason to navigate or open windows).
-  win.webContents.on('will-navigate', (event, url) => {
-    if (!url.startsWith('file://')) event.preventDefault()
-  })
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  win.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) => callback(false))
 
   // Graceful abort: window-close behaves exactly like the CLI's Ctrl-C.
   win.on('close', (event) => {

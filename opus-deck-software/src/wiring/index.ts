@@ -54,7 +54,7 @@ import type { LayaDecision, LayaInput } from '../routing/laya.js'
 import { zeakWrap } from '../zeak/zeak.js'
 import { runLearningCycle } from '../zeak/learning.js'
 import { ollamaChatComplete } from '../state/ollama.js'
-import { collectTopic, GitHubCollector, BrowserCollector, WebFetchCollector, createSerialQueue } from '../depts/data-collection.js'
+import { collectTopic, GitHubCollector, BrowserCollector, createSerialQueue } from '../depts/data-collection.js'
 import { AgentReachCollector } from '../depts/agent-reach.js'
 import type { Collector } from '../depts/data-collection.js'
 import { f07SetDefaultContractWriter, f07SetDefaultFailureRecorder, f07SetDefaultGuides } from '../crew/index.js'
@@ -575,23 +575,20 @@ export async function wireOpusDeck(runtime: OpusDeckRuntime, options: WireOption
     brain,
     laya: (input: LayaInput) => layaRoute(input, brain, 0),
     collect: (topic: string) => {
-      // Dept 2 fallback chain: FREE budget first (GitHub REST), then direct
-      // web fetch (WebFetchCollector: robots + SSRF-guard + size-capped),
-      // then browser time (Agent-Reach: login-walled/video/Chinese platforms;
-      // Obscura Browser joins the same queue when the host wires a launch
-      // callback). Cache-gate already ran above: repeat research never
-      // reaches any of them.
+      // Dept 2 fallback chain: FREE budget first (GitHub REST), then browser
+      // time (Agent-Reach: login-walled/video/Chinese platforms; Obscura
+      // Browser joins the same queue when the host wires a launch callback).
+      // Cache-gate already ran above: repeat research never reaches either.
       const enqueue = createSerialQueue()
       const github = new GitHubCollector({
         ...(process.env.GITHUB_TOKEN !== undefined ? { token: process.env.GITHUB_TOKEN } : {}),
       })
-      const web = new WebFetchCollector()
       const agentReach = new AgentReachCollector({
         events: { emit: (event, payload) => void hub.emit(event, payload) },
         enqueue,
         channels: ['websearch', 'github'],
       })
-      const collectors: readonly Collector[] = [github, web, agentReach]
+      const collectors: readonly Collector[] = [github, agentReach]
       return collectTopic(topic, {
         brain,
         collectors,

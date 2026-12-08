@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Opus//DECK App â€” Control Deck renderer.
  *
  * A plain browser script: no imports, no bundler. It talks to the main process
@@ -218,12 +218,6 @@ function ingest(events: readonly DeckEvent[]): void {
     if (deckEventIds.has(event.id)) continue
     deckEventIds.add(event.id)
     deckEvents.push(event)
-    // Memory cap: the journal lives in main; the renderer keeps a bounded
-    // tail. Dropping the front flips listMode to 'rebuild' — handled cleanly.
-    if (deckEvents.length > 2000) {
-      const dropped = deckEvents.splice(0, deckEvents.length - 2000)
-      for (const d of dropped) deckEventIds.delete(d.id)
-    }
     deckApplied += 1
     changed = true
     if (event.type === 'run.started') runStarted = true
@@ -319,6 +313,12 @@ function render(): void {
   const tokens = byId<HTMLElement>('tokenSpend')
   if (tokens !== null) tokens.textContent = `Tokens: ${deckState.tokenSpend}`
 
+  const runBtn = byId<HTMLButtonElement>('runBtn')
+  if (runBtn !== null) runBtn.disabled = deckRunning
+
+  const abortBtn = byId<HTMLButtonElement>('abortBtn')
+  if (abortBtn !== null) abortBtn.disabled = !deckRunning
+
   const taskBody = byId<HTMLTableSectionElement>('taskBody')
   if (taskBody !== null) {
     clearChildren(taskBody)
@@ -327,16 +327,7 @@ function render(): void {
       addCell(row, task.id)
       addCell(row, task.file)
       addCell(row, task.holder)
-      addCell(row, `${STATUS_GLYPH[task.status] ?? ''} ${task.status}`, `status-${task.status}`)
-      taskBody.appendChild(row)
-    }
-    if (deckState.tasks.length === 0) {
-      const row = document.createElement('tr')
-      row.className = 'tbl-empty'
-      const cell = document.createElement('td')
-      cell.colSpan = 4
-      cell.textContent = 'no tasks yet — the ledger fills as engineers claim work'
-      row.appendChild(cell)
+      addCell(row, task.status, `status-${task.status}`)
       taskBody.appendChild(row)
     }
   }
@@ -354,9 +345,7 @@ function render(): void {
       id.textContent = finding.id
       const sev = document.createElement('span')
       sev.className = `finding-sev severity-${finding.severity}`
-      sev.textContent = finding.resolved
-        ? `✓ ${finding.severity} (resolved)`
-        : `${SEV_GLYPH[finding.severity] ?? ''} ${finding.severity}`
+      sev.textContent = finding.resolved ? `${finding.severity} (resolved)` : finding.severity
       head.appendChild(id)
       head.appendChild(sev)
       const where = document.createElement('div')
@@ -370,12 +359,6 @@ function render(): void {
       item.appendChild(msg)
       findingsList.appendChild(item)
     }
-    if (deckState.findings.length === 0) {
-      const none = document.createElement('div')
-      none.className = 'findings-empty'
-      none.textContent = 'No findings yet — Dept 5 scans every diff during a run.'
-      findingsList.appendChild(none)
-    }
   }
 
   // Common-S: routing + economic-layer visibility (Laya decisions, Zeak
@@ -385,7 +368,7 @@ function render(): void {
     strip.title = deckState.routingNotes.join('\n')
   }
   renderRoutingNotes('overviewRouting', 'overviewRoutingEmpty')
-  renderRoutingNotes('routingFeedHolder', 'routingFeedEmpty')
+  renderRoutingNotes('routingFeedHolder', null)
 
   /* ---- Preview surface (R16) ---- */
   const previewPanel = byId<HTMLElement>('previewPanel')
@@ -402,8 +385,11 @@ function render(): void {
   if (previewFileList !== null) {
     clearChildren(previewFileList)
     for (const f of deckPreviewFiles) {
-      const item = document.createElement('div')
+      const item = document.createElement('button')
+      item.type = 'button'
       item.className = 'preview-file'
+      item.setAttribute('role', 'option')
+      item.setAttribute('aria-selected', deckPreviewCurrentFile === f ? 'true' : 'false')
       item.textContent = f
       if (deckPreviewCurrentFile === f) item.classList.add('active')
       item.addEventListener('click', async () => {
@@ -415,6 +401,30 @@ function render(): void {
       previewFileList.appendChild(item)
     }
   }
+  const roster = byId<HTMLElement>('crewRoster')
+  if (roster !== null) {
+    clearChildren(roster)
+    for (const member of deckState.crewHealth) {
+      const card = document.createElement('div')
+      card.className = `crew-member ${member.healthy ? 'healthy' : 'unhealthy'}`
+      const name = document.createElement('span')
+      name.className = 'crew-name'
+      name.textContent = `${member.id} (${member.role})`
+      const status = document.createElement('span')
+      status.className = 'crew-status'
+      status.textContent = member.healthy ? 'healthy' : 'unhealthy'
+      card.appendChild(name)
+      card.appendChild(status)
+      roster.appendChild(card)
+    }
+    if (deckState.crewHealth.length === 0) {
+      const empty = document.createElement('div')
+      empty.className = 'crew-empty'
+      empty.textContent = 'connecting...'
+      roster.appendChild(empty)
+    }
+  }
+
   const rosterBig = byId<HTMLElement>('crewRosterBig')
   if (rosterBig !== null) {
     clearChildren(rosterBig)
@@ -433,7 +443,7 @@ function render(): void {
       card.appendChild(head)
       const body = document.createElement('div')
       body.className = 'pbody'
-      body.innerHTML = '<div style="font:11px var(--mono);color:var(--muted)">stateless worker · swappable via config</div>'
+      body.innerHTML = '<div style="font:11px var(--mono);color:var(--muted)">Stateless worker ? swappable via config</div>'
       card.appendChild(body)
       rosterBig.appendChild(card)
     }
@@ -463,15 +473,12 @@ function render(): void {
   const chatPhase = byId<HTMLElement>('chatPhase')
   if (chatPhase !== null) {
     chatPhase.textContent = deckState.phase
-    chatPhase.className = `chip ${deckRunning ? 'accent pulse live' : 'dim'}`
+    chatPhase.className = `chip ${deckRunning ? 'accent pulse' : 'dim'}`
   }
   const chatPill = byId<HTMLElement>('chatPill')
   if (chatPill !== null) chatPill.style.display = deckRunning ? '' : 'none'
   const chatSend = byId<HTMLButtonElement>('chatSendBtn')
-  if (chatSend !== null) {
-    chatSend.disabled = deckRunning
-    chatSend.classList.toggle('live', deckRunning)
-  }
+  if (chatSend !== null) chatSend.disabled = deckRunning
   const chatAbort = byId<HTMLButtonElement>('chatAbortBtn')
   if (chatAbort !== null) {
     chatAbort.disabled = !deckRunning
@@ -479,307 +486,9 @@ function render(): void {
   }
   const chatAbortHint = byId<HTMLElement>('chatAbortHint')
   if (chatAbortHint !== null) chatAbortHint.style.display = deckRunning ? '' : 'none'
-  renderAmbientChip()
 }
 
 /* ── presentation helpers (view layer only — no bridge/logic changes) ── */
-
-/** Severity glyphs — status is never color-only (WCAG): hue + glyph + word. */
-const SEV_GLYPH: Record<string, string> = {
-  critical: '▲',
-  high: '▲',
-  medium: '◆',
-  low: '●',
-}
-const STATUS_GLYPH: Record<string, string> = {
-  claimed: '◍',
-  completed: '✓',
-  failed: '✕',
-}
-
-/* ── append-only list rendering ─────────────────────────────────────
- * render() fires every second (timer) and once per event batch; these
- * lists are diffed instead of rebuilt, so an enter animation can play for
- * genuinely-new rows only — never on a no-op re-render. */
-interface RenderedMark { count: number; first: string; last: string }
-const renderedMarks = new Map<string, RenderedMark>()
-
-type ListMode = 'noop' | 'append' | 'rebuild'
-function listMode(key: string, count: number, first: string, last: string): ListMode {
-  const mark = renderedMarks.get(key)
-  if (mark === undefined) return 'rebuild'
-  if (count === mark.count && first === mark.first && last === mark.last) return 'noop'
-  if (count > mark.count && first === mark.first) return 'append'
-  return 'rebuild'
-}
-
-/** Feed source tags — one hue per source, scoped to activity tags. */
-const FEED_TAG_FOR: ReadonlyArray<{ readonly match: string; readonly tag: string; readonly cls: string }> = [
-  { match: 'Laya', tag: 'laya', cls: 'tg-laya' },
-  { match: 'Zeak', tag: 'zeak', cls: 'tg-zeak' },
-  { match: 'Learning', tag: 'learn', cls: 'tg-learn' },
-]
-function feedTagFor(note: string): { tag: string; cls: string } {
-  for (const src of FEED_TAG_FOR) {
-    if (note.startsWith(src.match)) return { tag: src.tag, cls: src.cls }
-  }
-  return { tag: 'data', cls: 'tg-collector' }
-}
-
-/* ── number ticker (Magic UI Number Ticker, vanilla) ────────────────────
- * Count-up on change with cubic ease-out; respects reduced motion. First
- * paint is instant — only CHANGES animate. rAF drives the interpolation
- * with a setTimeout fallback: headless and heavily-throttled pages may
- * starve requestAnimationFrame, and the value must never stick mid-flight. */
-const tickerState = new Map<HTMLElement, { from: number; to: number; start: number; raf: number; tid: number }>()
-function tickTo(el: HTMLElement, target: number): void {
-  const reduce = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches
-  const existing = tickerState.get(el)
-  if (existing !== undefined && (existing.raf !== 0 || existing.tid !== 0)) {
-    cancelAnimationFrame(existing.raf)
-    clearTimeout(existing.tid)
-  }
-  const finalText = target.toLocaleString('en-US')
-  // No animation needed (first paint, reduced motion, or a canceled in-flight
-  // animation for the same value): guarantee the final value is on the element.
-  if (existing === undefined || reduce || existing.to === target) {
-    if (el.textContent !== finalText) el.textContent = finalText
-    tickerState.delete(el)
-    return
-  }
-  const s = { from: existing.to, to: target, start: performance.now(), raf: 0, tid: 0 }
-  tickerState.set(el, s)
-  const finish = (): void => {
-    cancelAnimationFrame(s.raf)
-    clearTimeout(s.tid)
-    el.textContent = s.to.toLocaleString('en-US')
-    tickerState.delete(el)
-  }
-  const step = (t: number): void => {
-    const p = Math.min(1, (t - s.start) / 420)
-    if (p >= 1) {
-      finish()
-      return
-    }
-    const eased = 1 - Math.pow(1 - p, 3)
-    el.textContent = Math.round(s.from + (s.to - s.from) * eased).toLocaleString('en-US')
-    s.raf = requestAnimationFrame(step)
-  }
-  s.raf = requestAnimationFrame(step)
-  s.tid = window.setTimeout(() => step(performance.now()), 460)
-}
-
-/* ── ambient state chip (coucou's three-state color language) ───────────
- * amber = waiting for you · accent = working · mint = done. Glanceable
- * without switching views; never color-only (word travels with the hue). */
-function ambientState(): { cls: string; label: string } {
-  if (deckRunning) return { cls: 'work', label: `working — ${deckState.phase}` }
-  if (deckState.phase === 'completed') return { cls: 'done', label: 'run complete' }
-  return { cls: 'wait', label: 'waiting for brief' }
-}
-function renderAmbientChip(): void {
-  const chip = byId<HTMLElement>('ambientChip')
-  if (chip === null) return
-  const state = ambientState()
-  chip.className = `chip ambient ${state.cls}${state.cls === 'work' ? ' live' : ''}`
-  const label = chip.querySelector('.ambient-label')
-  if (label !== null) label.textContent = state.label
-}
-
-/* ── cursor spotlight (Aceternity, vanilla) ─────────────────────────────
- * One delegated passive pointermove sets --mx/--my on the hovered stat
- * card; the CSS paints a radial glow at that point. */
-function initSpotlight(): void {
-  if (typeof document === 'undefined') return
-  document.addEventListener('pointermove', (e) => {
-    const target = (e.target as HTMLElement | null)?.closest?.('.stat') as HTMLElement | null
-    if (target === null) return
-    const rect = target.getBoundingClientRect()
-    target.style.setProperty('--mx', `${Math.round(e.clientX - rect.left)}px`)
-    target.style.setProperty('--my', `${Math.round(e.clientY - rect.top)}px`)
-  }, { passive: true })
-}
-
-/* ── stagger helper (Magic UI Blur Fade) ────────────────────────────────
- * Rows entering in one append batch get sequential 40ms delays. */
-function stagger(rows: NodeListOf<Element> | Element[]): void {
-  let i = 0
-  for (const row of Array.from(rows)) {
-    if (row.classList.contains('row-enter')) {
-      ;(row as HTMLElement).style.animationDelay = `${i * 40}ms`
-      i += 1
-    }
-  }
-}
-
-/* ── ⌘K command palette (navbar.gallery command bar + 21st.dev menu) ────
- * One input, fuzzy filter, keyboard-first. Actions call the app's real
- * handlers — the palette adds no second path to behavior. */
-interface CmdkItem { id: string; label: string; hint: string; section: string; run: () => void }
-const cmdkState = { open: false, items: [] as CmdkItem[], filtered: [] as CmdkItem[], selected: 0 }
-
-function cmdkItems(): CmdkItem[] {
-  const go = (view: string, label: string): CmdkItem => ({
-    id: `view-${view}`, label, hint: 'view', section: 'Navigate',
-    run: () => document.querySelector<HTMLElement>(`.activitybar .navitem[data-nav="${view}"]`)?.click(),
-  })
-  return [
-    go('chat', 'Go to Chat'), go('overview', 'Go to Overview'),
-    go('findings', 'Go to Findings'), go('crew', 'Go to Crew'), go('preview', 'Go to Preview'),
-    {
-      id: 'run-brief', label: 'Send the message / run the brief', hint: 'Enter', section: 'Run',
-      run: () => {
-        const input = byId<HTMLInputElement>('chatInput')
-        if (input !== null && !deckRunning) { void handleRun(input.value.trim()) }
-        else input?.focus()
-      },
-    },
-    {
-      id: 'abort', label: 'Abort the current run', hint: '', section: 'Run',
-      run: () => { void handleAbort() },
-    },
-    {
-      id: 'toggle-advanced', label: 'Open advanced options (goal / description)', hint: '', section: 'Run',
-      run: () => {
-        const t = byId<HTMLButtonElement>('advToggle')
-        if (t !== null && byId<HTMLElement>('chatAdv')?.hidden === true) t.click()
-        else byId<HTMLInputElement>('chatInput')?.focus()
-      },
-    },
-    {
-      id: 'open-preview', label: 'Open the build preview', hint: '', section: 'Output',
-      run: () => { void handlePreviewOpen() },
-    },
-    {
-      id: 'copy-run-id', label: 'Copy run id', hint: '', section: 'Output',
-      run: () => {
-        const id = byId<HTMLElement>('runIdChip')?.textContent ?? ''
-        void navigator.clipboard?.writeText(id).catch(() => undefined)
-      },
-    },
-    {
-      id: 'add-model', label: 'Add a model to the pool', hint: '', section: 'Crew',
-      run: () => {
-        document.querySelector<HTMLElement>('.activitybar .navitem[data-nav="crew"]')?.click()
-        byId<HTMLButtonElement>('addModelBtn')?.click()
-      },
-    },
-  ]
-}
-
-function cmdkFilter(query: string): CmdkItem[] {
-  const q = query.trim().toLowerCase()
-  if (q === '') return cmdkState.items
-  const scored: Array<{ item: CmdkItem; score: number }> = []
-  for (const item of cmdkState.items) {
-    const hay = `${item.label} ${item.section}`.toLowerCase()
-    const idx = hay.indexOf(q)
-    if (idx >= 0) { scored.push({ item, score: idx }); continue }
-    // subsequence fallback: every query char must appear, in order
-    let hi = 0
-    let ok = true
-    for (const ch of q) {
-      hi = hay.indexOf(ch, hi)
-      if (hi < 0) { ok = false; break }
-      hi += 1
-    }
-    if (ok) scored.push({ item, score: 1000 + idx })
-  }
-  scored.sort((a, b) => a.score - b.score)
-  return scored.map((s) => s.item)
-}
-
-function cmdkRenderList(): void {
-  const list = byId<HTMLElement>('cmdkList')
-  const input = byId<HTMLInputElement>('cmdkInput')
-  if (list === null || input === null) return
-  clearChildren(list)
-  cmdkState.filtered = cmdkFilter(input.value)
-  if (cmdkState.selected >= cmdkState.filtered.length) cmdkState.selected = 0
-  let lastSection = ''
-  cmdkState.filtered.forEach((item, i) => {
-    if (item.section !== lastSection) {
-      const head = document.createElement('div')
-      head.className = 'cmdk-section'
-      head.textContent = item.section
-      list.appendChild(head)
-      lastSection = item.section
-    }
-    const row = document.createElement('button')
-    row.type = 'button'
-    row.id = `cmdk-opt-${i}`
-    row.className = `cmdk-item${i === cmdkState.selected ? ' on' : ''}`
-    row.setAttribute('role', 'option')
-    row.setAttribute('aria-selected', i === cmdkState.selected ? 'true' : 'false')
-    const label = document.createElement('span')
-    label.textContent = item.label
-    row.appendChild(label)
-    if (item.hint !== '') {
-      const hint = document.createElement('kbd')
-      hint.textContent = item.hint
-      row.appendChild(hint)
-    }
-    row.addEventListener('click', () => { cmdkClose(); item.run() })
-    list.appendChild(row)
-  })
-  const active = byId<HTMLElement>(`cmdk-opt-${cmdkState.selected}`)
-  if (active !== null) {
-    input.setAttribute('aria-activedescendant', active.id)
-    active.scrollIntoView({ block: 'nearest' })
-  }
-}
-
-function cmdkOpen(): void {
-  const overlay = byId<HTMLElement>('cmdkOverlay')
-  const input = byId<HTMLInputElement>('cmdkInput')
-  if (overlay === null || input === null) return
-  cmdkState.open = true
-  cmdkState.items = cmdkItems()
-  cmdkState.selected = 0
-  input.value = ''
-  overlay.classList.remove('hidden')
-  cmdkRenderList()
-  input.focus()
-}
-function cmdkClose(): void {
-  const overlay = byId<HTMLElement>('cmdkOverlay')
-  if (overlay === null) return
-  cmdkState.open = false
-  overlay.classList.add('hidden')
-}
-function cmdkMove(delta: number): void {
-  if (cmdkState.filtered.length === 0) return
-  cmdkState.selected = (cmdkState.selected + delta + cmdkState.filtered.length) % cmdkState.filtered.length
-  cmdkRenderList()
-}
-function initCmdk(): void {
-  const hint = byId<HTMLButtonElement>('cmdkHint')
-  const overlay = byId<HTMLElement>('cmdkOverlay')
-  const input = byId<HTMLInputElement>('cmdkInput')
-  if (hint === null || overlay === null || input === null) return
-  const isMac = typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform)
-  const keyHint = hint.querySelector('.cmdk-keys')
-  if (keyHint !== null) keyHint.textContent = isMac ? '⌘K' : 'Ctrl K'
-  hint.addEventListener('click', cmdkOpen)
-  overlay.addEventListener('mousedown', (e) => { if (e.target === overlay) cmdkClose() })
-  input.addEventListener('input', () => { cmdkState.selected = 0; cmdkRenderList() })
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); cmdkMove(1) }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); cmdkMove(-1) }
-    else if (e.key === 'Enter') {
-      e.preventDefault()
-      const item = cmdkState.filtered[cmdkState.selected]
-      if (item !== undefined) { cmdkClose(); item.run() }
-    } else if (e.key === 'Escape') { e.preventDefault(); cmdkClose() }
-  })
-  document.addEventListener('keydown', (e) => {
-    if ((e.ctrlKey || e.metaKey) && (e.key === 'k' || e.key === 'K')) {
-      e.preventDefault()
-      if (cmdkState.open) cmdkClose()
-      else cmdkOpen()
-    }
-  })
-}
 
 const PHASE_CAPS: Record<string, string> = {
   idle: 'the crew is at rest',
@@ -799,10 +508,9 @@ function renderOverviewStats(): void {
   const phaseCap = byId<HTMLElement>('statPhaseCap')
   if (phaseCap !== null) phaseCap.textContent = PHASE_CAPS[deckState.phase] ?? ''
   const tokens = byId<HTMLElement>('statTokens')
-  if (tokens !== null) tickTo(tokens, deckState.tokenSpend)
-  // scaleX (GPU-composited) instead of width — the bar animates without layout.
+  if (tokens !== null) tokens.textContent = deckState.tokenSpend.toLocaleString('en-US')
   const bar = byId<HTMLElement>('tokenBar')
-  if (bar !== null) bar.style.transform = `scaleX(${Math.min(1, deckState.tokenSpend / 2500).toFixed(3)})`
+  if (bar !== null) bar.style.width = `${Math.min(100, Math.round(deckState.tokenSpend / 2500))}%`
   const tasks = byId<HTMLElement>('statTasks')
   if (tasks !== null) {
     const done = deckState.tasks.filter((t) => t.status === 'completed').length
@@ -827,55 +535,32 @@ function renderOverviewStats(): void {
 function renderRoutingNotes(holderId: string, emptyId: string | null): void {
   const holder = byId<HTMLElement>(holderId)
   if (holder === null) return
-  const notes = deckState.routingNotes.slice(-20)
-  const key = `feed:${holderId}`
-  const mode = listMode(key, notes.length, notes[0] ?? '', notes[notes.length - 1] ?? '')
-  if (mode === 'noop') return
-  if (mode === 'rebuild') clearChildren(holder)
-  const start = mode === 'append' ? renderedMarks.get(key)?.count ?? 0 : 0
+  clearChildren(holder)
   const empty = emptyId !== null ? byId<HTMLElement>(emptyId) : null
-  if (empty !== null) empty.style.display = notes.length === 0 ? '' : 'none'
-  const fresh: Element[] = []
-  for (const note of notes.slice(start)) {
+  if (empty !== null) empty.style.display = deckState.routingNotes.length === 0 ? '' : 'none'
+  for (const note of deckState.routingNotes.slice(-20)) {
     const row = document.createElement('div')
-    row.className = mode === 'append' ? 'feedrow row-enter' : 'feedrow'
+    row.className = 'feedrow'
     const tag = document.createElement('span')
-    const src = feedTagFor(note)
-    tag.className = `tg ${src.cls}`
-    tag.textContent = src.tag
+    tag.className = 'tg'
+    tag.textContent = note.startsWith('Laya') ? 'laya' : note.startsWith('Zeak') ? 'zeak' : note.startsWith('Learning') ? 'learn' : 'collector'
     const txt = document.createElement('span')
     txt.textContent = note
     row.appendChild(tag)
     row.appendChild(txt)
     holder.appendChild(row)
-    fresh.push(row)
   }
-  if (mode === 'append') stagger(fresh)
-  renderedMarks.set(key, { count: notes.length, first: notes[0] ?? '', last: notes[notes.length - 1] ?? '' })
 }
 
 /** Chat rendering: the journal as a coding-chat transcript. Presentation
  * only — the reducer and bridge are untouched. */
-function chatLineFor(event: DeckEvent): { who: string; text: string; kind: 'human' | 'engine' | 'system' | 'alert' } {
-  // `run.started.human` is a renderer-local event (the user's turn, never
-  // journaled) — handled before the typed switch, which only knows real
-  // journal event types.
-  if ((event as { type: string }).type === 'run.started.human') {
-    return { who: 'you', text: String((event.payload as Record<string, unknown>)['message'] ?? ''), kind: 'human' }
-  }
+function chatLineFor(event: DeckEvent): { who: string; text: string; kind: 'engine' | 'system' | 'alert' } {
   const p = event.payload as Record<string, unknown>
   switch (event.type) {
-    case 'run.started': {
-      // Chat framing: the human's message is replayed as their own bubble,
-      // then the crew replies — a conversation, not a run log.
-      const goalState = p['goalState'] as string[] | undefined
-      const goals = goalState ?? []
-      const parts = ['On it.', 'Crew dispatched — routing your brief now.']
-      if (goals.length > 0) parts.push(`I'll verify: ${goals.join(' · ')}.`)
-      return { who: 'ruic', text: parts.join(' '), kind: 'engine' }
-    }
+    case 'run.started':
+      return { who: 'crew', text: `Run opened — brief: "${String(p['brief'])}" · goals: ${JSON.stringify(p['goalState'])}`, kind: 'system' }
     case 'laya.routed':
-      return { who: 'laya', text: `Routing it ${String(p['decision'])} — complexity ${String(p['score'])}. ${String((p['reasons'] as string[] | undefined)?.[0] ?? '')}`, kind: 'system' }
+      return { who: 'laya', text: `Routed ${String(p['decision'])} (complexity ${String(p['score'])}) — ${String((p['reasons'] as string[] | undefined)?.[0] ?? '')}`, kind: 'system' }
     case 'task.claimed':
       return { who: 'crew', text: `${String(p['holder']) || 'engineer'} claimed ${String(p['taskId'])} → ${String(p['file'])}`, kind: 'engine' }
     case 'task.completed':
@@ -883,7 +568,7 @@ function chatLineFor(event: DeckEvent): { who: string; text: string; kind: 'huma
     case 'task.failed':
       return { who: 'crew', text: `${String(p['taskId'])} failed ✗ — a TRY BOX entry was recorded`, kind: 'alert' }
     case 'finding.raised':
-      return { who: 'security', text: `${SEV_GLYPH[String(p['severity'] ?? '')] ?? '◆'} ${String(p['severity'] ?? '').toUpperCase()} finding ${String(p['findingId'])}: ${String(p['message'])} (${String(p['path'])}:${String(p['line'])})`, kind: 'alert' }
+      return { who: 'security', text: `${String(p['severity'] ?? '').toUpperCase()} finding ${String(p['findingId'])}: ${String(p['message'])} (${String(p['path'])}:${String(p['line'])})`, kind: 'alert' }
     case 'finding.resolved':
       return { who: 'security', text: `Resolved ${String(p['findingId'])} ✓`, kind: 'engine' }
     case 'zeak.fallback':
@@ -905,9 +590,9 @@ function chatLineFor(event: DeckEvent): { who: string; text: string; kind: 'huma
     case 'phase.change':
       return { who: 'engine', text: `Phase → ${String(p['phase'])}`, kind: 'system' }
     case 'run.completed':
-      return { who: 'ruic', text: `Done — ${String(p['fileCount'] ?? '')} file(s) merged, output ready to preview ✓`, kind: 'engine' }
+      return { who: 'crew', text: `Run completed ✓ — output ready to preview`, kind: 'engine' }
     case 'run.failed':
-      return { who: 'ruic', text: `That run failed: ${String(p['error'])}. I logged the pattern — won't repeat it.`, kind: 'alert' }
+      return { who: 'engine', text: `Run failed: ${String(p['error'])}`, kind: 'alert' }
     case 'compaction.done':
       return { who: 'brain', text: `Compaction done — the Brain stayed small`, kind: 'system' }
     default:
@@ -918,28 +603,15 @@ function chatLineFor(event: DeckEvent): { who: string; text: string; kind: 'huma
 function renderStream(): void {
   const list = byId<HTMLElement>('streamList')
   if (list === null) return
+  clearChildren(list)
   // Chat-worthy events only: preview.state/token.use are plumbing, not chat.
-  const visible = deckEvents
-    .filter((e) => e.type !== 'preview.state' && e.type !== 'token.use')
-    .slice(-120)
-  const mode = listMode('stream', visible.length, visible[0]?.id ?? '', visible[visible.length - 1]?.id ?? '')
-  if (mode === 'noop') return
-  const chat = byId<HTMLElement>('streamChat')
-  // Autoscroll only when the reader is already at the foot — never yank a
-  // reader who scrolled up to re-read.
-  const nearBottom = chat === null ? true : chat.scrollHeight - chat.scrollTop - chat.clientHeight < 80
-  if (mode === 'rebuild') clearChildren(list)
-  const mark = renderedMarks.get('stream')
-  const start = mode === 'append' ? mark?.count ?? 0 : 0
-  // A large batch is a reconstruction, not a conversation — no wall of motion.
-  const animate = mode === 'append' && visible.length - start <= 8
+  const visible = deckEvents.filter((e) => e.type !== 'preview.state' && e.type !== 'token.use')
   const empty = byId<HTMLElement>('chatEmpty')
   if (empty !== null) empty.style.display = visible.length === 0 ? '' : 'none'
-  const fresh: Element[] = []
-  for (const event of visible.slice(start)) {
+  for (const event of visible.slice(-120)) {
     const line = chatLineFor(event)
     const row = document.createElement('div')
-    row.className = `chatmsg ${line.kind}${animate ? ' row-enter' : ''}`
+    row.className = `chatmsg ${line.kind}`
     const avatar = document.createElement('div')
     avatar.className = 'avatar'
     avatar.textContent = line.who.slice(0, 4).toUpperCase()
@@ -962,11 +634,9 @@ function renderStream(): void {
     row.appendChild(avatar)
     row.appendChild(body)
     list.appendChild(row)
-    fresh.push(row)
   }
-  if (animate) stagger(fresh)
-  renderedMarks.set('stream', { count: visible.length, first: visible[0]?.id ?? '', last: visible[visible.length - 1]?.id ?? '' })
-  if (chat !== null && nearBottom) chat.scrollTop = chat.scrollHeight
+  const chat = byId<HTMLElement>('streamChat')
+  if (chat !== null) chat.scrollTop = chat.scrollHeight
 }
 
 /* ------------------------------------------------------------------ *
@@ -1030,14 +700,9 @@ function renderModelPool(): void {
     rm.style.padding = '0 9px'
     rm.textContent = 'remove'
     rm.addEventListener('click', () => {
-      try {
-        savePool(loadPool().filter((x) => x.id !== m.id))
-        renderModelPool()
-        renderAssignments()
-      } catch (err) {
-        console.error('Remove model failed:', err)
-        reportInvokeError('Remove model', err)
-      }
+      savePool(loadPool().filter((x) => x.id !== m.id))
+      renderModelPool()
+      renderAssignments()
     })
     head.appendChild(rm)
     card.appendChild(head)
@@ -1045,11 +710,8 @@ function renderModelPool(): void {
     body.className = 'pbody'
     const meta = document.createElement('div')
     meta.style.cssText = 'font:10.5px var(--mono);color:var(--muted);line-height:1.9'
-    const ctx = typeof m.contextWindowTokens === 'number' && Number.isFinite(m.contextWindowTokens)
-      ? m.contextWindowTokens.toLocaleString('en-US')
-      : '—'
     const params = m.paramCountB !== null ? `${m.paramCountB}B params · ` : ''
-    meta.innerHTML = `${m.model ?? '—'}<br>${m.endpoint ?? '—'}<br>ctx ${ctx} · ${params}${m.free ? '<span class="chip good" style="margin-left:4px">free</span>' : '<span class="chip warn" style="margin-left:4px">paid</span>'}`
+    meta.innerHTML = `${m.model}<br>${m.endpoint}<br>ctx ${m.contextWindowTokens.toLocaleString('en-US')} · ${params}${m.free ? '<span class="chip good" style="margin-left:4px">free</span>' : '<span class="chip warn" style="margin-left:4px">paid</span>'}`
     body.appendChild(meta)
     card.appendChild(body)
     pool.appendChild(card)
@@ -1092,14 +754,9 @@ function renderAssignments(): void {
     sel.value = assignments[seat.key]
     if (sel.value !== assignments[seat.key]) sel.value = 'auto'
     sel.addEventListener('change', () => {
-      try {
-        const a = loadAssignments()
-        a[seat.key] = sel.value
-        saveAssignments(a)
-      } catch (err) {
-        console.error('Assignment save failed:', err)
-        reportInvokeError('Assignment save', err)
-      }
+      const a = loadAssignments()
+      a[seat.key] = sel.value
+      saveAssignments(a)
     })
     card.appendChild(sel)
     grid.appendChild(card)
@@ -1171,41 +828,21 @@ function reportInvokeError(context: string, error: unknown): void {
 async function handleRun(briefOverride?: string): Promise<void> {
   const bridge = deckBridge
   if (bridge === undefined) return
-  // Chat Box mode: the typed message is the brief. Advanced options (when
-  // opened) supply the goal state and a description that is appended as
-  // context — one pipeline either way.
-  const message = briefOverride ?? byId<HTMLInputElement>('chatInput')?.value.trim() ?? ''
-  const description = byId<HTMLTextAreaElement>('briefInput')?.value.trim() ?? ''
-  const goalText = byId<HTMLInputElement>('goalInput')?.value ?? ''
+  const brief = briefOverride ?? byId<HTMLTextAreaElement>('briefInput')?.value.trim() ?? ''
+  const goalText = byId<HTMLTextAreaElement>('goalInput')?.value ?? ''
   const goalState = goalText
     .split(',')
     .map((part) => part.trim())
     .filter((part) => part.length > 0)
-  const brief = [
-    message !== '' ? message : description !== '' ? description : 'untitled brief',
-    description !== '' && message !== '' ? `\n\n[description] ${description}` : '',
-  ].join('')
-  const humanText = brief // what the "you" bubble shows
   const command: DeckInvokeCommand = {
     type: 'run',
     payload: {
       memoryDir: 'COMMONS',
       outputDir: 'OUTPUT',
-      brief,
+      brief: brief !== '' ? brief : 'untitled brief',
       goalState: goalState.length > 0 ? goalState : ['app builds'],
       crew: defaultCrew(),
     },
-  }
-  // The user's turn goes up as the first bubble. It is a renderer-local
-  // event (id prefixed `human-`, never journaled — the journal keeps only
-  // real engine events) that rides the same stream pipeline.
-  if (humanText !== '') {
-    ingest([{
-      id: `human-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-      type: 'run.started.human',
-      payload: { message: humanText },
-      at: new Date().toISOString(),
-    } as unknown as DeckEvent])
   }
   try {
     const result = await bridge.invoke(command)
@@ -1250,51 +887,45 @@ function setStatus(text: string, connected: boolean): void {
   }
 }/* View switcher: presentation-only navigation between the shell views. */
 function initViews(): void {
-  const navItems = document.querySelectorAll<HTMLElement>('.navitem')
-  for (const item of Array.from(navItems)) {
+  const navItems = Array.from(document.querySelectorAll<HTMLElement>('.navitem'))
+  const show = (target: string): void => {
+    for (const item of navItems) {
+      const active = item.getAttribute('data-nav') === target
+      item.classList.toggle('on', active)
+      if (item.hasAttribute('aria-pressed')) item.setAttribute('aria-pressed', active ? 'true' : 'false')
+      if (item.classList.contains('exrow')) item.setAttribute('aria-current', active ? 'page' : 'false')
+    }
+    for (const view of Array.from(document.querySelectorAll<HTMLElement>('.view'))) {
+      const active = view.id === `v-${target}`
+      view.classList.toggle('on', active)
+      view.setAttribute('aria-hidden', active ? 'false' : 'true')
+    }
+  }
+  for (const item of navItems) {
     item.addEventListener('click', () => {
       const target = item.getAttribute('data-nav')
-      if (target === null) return
-      for (const other of Array.from(navItems)) {
-        other.classList.toggle('on', other === item)
-      }
-      for (const view of Array.from(document.querySelectorAll<HTMLElement>('.view'))) {
-        view.classList.toggle('on', view.id === `v-${target}`)
-      }
+      if (target !== null) show(target)
     })
   }
+  // Ensure initial ARIA state matches the default .on view.
+  const initial = navItems.find((n) => n.classList.contains('on'))?.getAttribute('data-nav') ?? 'chat'
+  show(initial)
 }
 
 function startTimer(): void {
   if (typeof window === 'undefined' || deckTimerHandle !== null) return
-  // Visibility-gated: while the window is hidden nothing re-renders — the
-  // 1s loop resumes (with a fresh render) on visibilitychange.
-  if (document.hidden) return
   deckTimerHandle = window.setInterval(() => render(), 1000)
-}
-if (typeof document !== 'undefined') {
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) {
-      if (deckTimerHandle !== null) {
-        clearInterval(deckTimerHandle)
-        deckTimerHandle = null
-      }
-    } else {
-      render()
-      startTimer()
-    }
-  })
 }
 
 async function boot(): Promise<void> {
   const bridge = typeof window !== 'undefined' ? window.__deckBridge__ : undefined
   if (bridge === undefined) {
-    setStatus('● bridge unavailable', false)
+    setStatus('? bridge unavailable', false)
     deckReady = true
     return
   }
   deckBridge = bridge
-  setStatus('● bridge live', true)
+  setStatus('? bridge live', true)
 
   // Subscribe FIRST (the first batch carries whatever history exists), then
   // replay. Dedupe by event id makes the overlap harmless.
@@ -1310,19 +941,6 @@ async function boot(): Promise<void> {
 
 function mount(): void {
   initViews()
-  initCmdk()
-  initSpotlight()
-  const heroCta = byId<HTMLButtonElement>('heroCta')
-  if (heroCta !== null) {
-    heroCta.addEventListener('click', () => byId<HTMLInputElement>('chatInput')?.focus())
-  }
-  // Verification hook (read-only): lets the UI test suite observe the
-  // visibility-gated render loop without touching behavior.
-  ;(window as unknown as Record<string, unknown>).__deckRenderState = () => ({
-    paused: deckTimerHandle === null,
-    hidden: document.hidden,
-    ticker: Array.from(tickerState.entries()).map(([el, s]) => ({ id: el.id, from: s.from, to: s.to, raf: s.raf, tid: s.tid })),
-  })
   renderModelPool()
   renderAssignments()
   const addModelBtn = byId<HTMLButtonElement>('addModelBtn')
@@ -1339,40 +957,35 @@ function mount(): void {
   if (addModelForm !== null) {
     addModelForm.addEventListener('submit', (e) => {
       e.preventDefault()
-      try {
-        const val = (id: string): string => byId<HTMLInputElement>(id)?.value.trim() ?? ''
-        const id = val('nmId')
-        const model = val('nmModel')
-        const endpoint = val('nmEndpoint')
-        if (id.length === 0 || model.length === 0 || endpoint.length === 0) return
-        const pool = loadPool().filter((m) => m.id !== id)
-        pool.push({
-          id,
-          provider: (byId<HTMLSelectElement>('nmProvider')?.value ?? 'openai-compatible') as PoolModel['provider'],
-          endpoint,
-          model,
-          contextWindowTokens: Number(val('nmCtx')) || 32768,
-          paramCountB: val('nmParams') !== '' ? Number(val('nmParams')) : null,
-          free: byId<HTMLInputElement>('nmFree')?.checked ?? false,
-        })
-        savePool(pool)
-        if (addModelForm !== null) addModelForm.style.display = 'none'
-        renderModelPool()
-        renderAssignments()
-      } catch (err) {
-        console.error('Add model failed:', err)
-        reportInvokeError('Add model', err)
-      }
+      const val = (id: string): string => byId<HTMLInputElement>(id)?.value.trim() ?? ''
+      const id = val('nmId')
+      const model = val('nmModel')
+      const endpoint = val('nmEndpoint')
+      if (id.length === 0 || model.length === 0 || endpoint.length === 0) return
+      const pool = loadPool().filter((m) => m.id !== id)
+      pool.push({
+        id,
+        provider: (byId<HTMLSelectElement>('nmProvider')?.value ?? 'openai-compatible') as PoolModel['provider'],
+        endpoint,
+        model,
+        contextWindowTokens: Number(val('nmCtx')) || 32768,
+        paramCountB: val('nmParams') !== '' ? Number(val('nmParams')) : null,
+        free: byId<HTMLInputElement>('nmFree')?.checked ?? false,
+      })
+      savePool(pool)
+      if (addModelForm !== null) addModelForm.style.display = 'none'
+      renderModelPool()
+      renderAssignments()
     })
   }
+  const runBtn = byId<HTMLButtonElement>('runBtn')
   const chatForm = byId<HTMLFormElement>('chatForm')
   if (chatForm !== null) {
     chatForm.addEventListener('submit', (e) => {
       e.preventDefault()
       const input = byId<HTMLInputElement>('chatInput')
       const text = input?.value.trim() ?? ''
-      if (text.length === 0 && byId<HTMLTextAreaElement>('briefInput')?.value.trim() === '') return
-      if (deckRunning) return
+      if (text.length === 0 || deckRunning) return
       if (input !== null) input.value = ''
       void handleRun(text)
     })
@@ -1382,43 +995,22 @@ function mount(): void {
   for (const quick of Array.from(document.querySelectorAll<HTMLButtonElement>('.quick'))) {
     quick.addEventListener('click', () => {
       const text = quick.getAttribute('data-quick') ?? ''
-      if (text.length > 0 && !deckRunning) {
-        const input = byId<HTMLInputElement>('chatInput')
-        if (input !== null && input.value.trim() === '') input.value = text
-        void handleRun(text)
-      }
+      if (text.length > 0 && !deckRunning) void handleRun(text)
     })
   }
-
-  // Advanced options: flip the composer between Chat Box and the
-  // Goal/Description form. The panel is inside the card; the toggle owns
-  // aria-expanded and the caret rotation.
-  const advToggle = byId<HTMLButtonElement>('advToggle')
-  const advPanel = byId<HTMLElement>('chatAdv')
-  if (advToggle !== null && advPanel !== null) {
-    advToggle.addEventListener('click', () => {
-      const open = advPanel.hidden
-      advPanel.hidden = !open
-      advToggle.setAttribute('aria-expanded', String(open))
-      advToggle.classList.toggle('open', open)
-      // First open ever: prefill sensible defaults into the form.
-      if (open) {
-        const goal = byId<HTMLInputElement>('goalInput')
-        if (goal !== null && goal.value === '') goal.value = 'app builds'
-        const input = byId<HTMLInputElement>('chatInput')
-        const desc = byId<HTMLTextAreaElement>('briefInput')
-        if (desc !== null && desc.value === '' && input !== null && input.value.trim() !== '') {
-          desc.value = input.value.trim()
-        }
-      }
-      if (open) byId<HTMLInputElement>('goalInput')?.focus()
-    })
-  }
+  if (runBtn !== null) runBtn.addEventListener('click', () => { void handleRun() })
+  const abortBtn = byId<HTMLButtonElement>('abortBtn')
+  if (abortBtn !== null) abortBtn.addEventListener('click', () => { void handleAbort() })
 
   const previewOpenBtn = byId<HTMLButtonElement>('previewOpenBtn')
   if (previewOpenBtn !== null) previewOpenBtn.addEventListener('click', () => { void handlePreviewOpen() })
   const previewCloseBtn = byId<HTMLButtonElement>('previewCloseBtn')
   if (previewCloseBtn !== null) previewCloseBtn.addEventListener('click', () => { void handlePreviewClose() })
+
+  const brief = byId<HTMLTextAreaElement>('briefInput')
+  if (brief !== null && brief.value === '') brief.value = 'build a trivial app'
+  const goal = byId<HTMLTextAreaElement>('goalInput')
+  if (goal !== null && goal.value === '') goal.value = 'app builds'
 
   refresh()
   void boot()

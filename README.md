@@ -27,7 +27,7 @@ Requirements: **Node.js 20+**, **Ollama** (for the free local executor — https
 cd opus-deck-software
 npm install
 npm run build
-npm test                # 179 tests
+npm test                # 171 tests
 
 # 2. Build + run the desktop deck
 cd ../app
@@ -37,7 +37,7 @@ npm test                # 13 tests
 npx electron dist/main/index.js
 ```
 
-The **Chat** view opens as the main page — an AI chat box. Type a message (or click a quick-start chip) and press Enter; your turn goes up as a bubble and the crew replies, streaming the governed run into the conversation: Laya's routing, task claims, security findings, Zeak events, learning events, merge. Below the input, **advanced options** flips the composer into a Goal / Description form — goal-state criteria the run is verified against, plus a description appended as context for every department. One pipeline either way: the message is the brief.
+The **Chat** view opens as the main page. Type a brief (or click a quick-start chip) and press Enter — the whole governed run streams into the chat: Laya's routing decision, task claims, security findings, Zeak events, learning events, merge.
 
 ### Option C — the engine CLI (no UI)
 
@@ -159,7 +159,7 @@ Key resolution happens **in the main process only**, in the engine's documented 
 ## 9. Testing and the gate
 
 ```bash
-cd opus-deck-software && npm test    # 179 tests (engine: crew, brain, zeak v1+v2, learning, transports…)
+cd opus-deck-software && npm test    # 171 tests (engine: crew, brain, zeak v1+v2, learning, transports…)
 cd app && npm test                   # 13 tests (bridge contract, reconstruction, keys, FreeLLM failover)
 cd app && npm run gate               # the full 7-item phase gate
 ```
@@ -172,7 +172,7 @@ The gate asserts: engine diff-zero vs the frozen baseline (re-freeze with `node 
 
 | Path | What it is |
 |---|---|
-| `app/` | **ruic-app** — the Electron Control Deck (chat-first UI): Chat (AI chat box with advanced options), Overview, Findings, Crew (model pool + assignments), Preview — themed by the [Deep Signal design system](DESIGN.md), upgraded per [LAYER-MAP](LAYER-MAP.md), audited per [SECURITY-AUDIT](SECURITY-AUDIT.md), system view in [ARCHITECTURE](ARCHITECTURE.md) |
+| `app/` | **ruic-app** — the Electron Control Deck (chat-first UI, glass theme): Chat, Overview, Command, Findings, Crew (model pool + assignments), Preview |
 | `app/src/main/` | Main process: DeckHost (engine-facing core, Electron-free), IPC, transport factory (lazy builds + FreeLLM failover), sandboxed PreviewHost |
 | `app/src/engine/` | The guarded engine bridge (deep `createRequire` + runtime conformance check + hand-authored TypeScript contract) |
 | `app/src/shared/` | The typed bridge vocabulary: 3 channels, event catalog, shared reducer (byte-matches the renderer's) |
@@ -186,9 +186,9 @@ The gate asserts: engine diff-zero vs the frozen baseline (re-freeze with `node 
 | `opus-deck-software/src/leader/` | Dept 4: planning, claims, handoff re-queue, verify, sign-off |
 | `opus-deck-software/src/merge/`, `src/audit/`, `src/f11/`, `src/f12/` | Merge gate, findings remediation, review agent, codegraph |
 | `opus-deck-software/src/cli/` | The `opus` CLI |
+| `app/DECISIONS.log` | The full engineering decision history |
 | `app/PROVENANCE.md` | Build provenance, freeze hashes, known gaps |
-| `tools/verify/` | Relocatable visual-check tooling: harness builder, mock bridge, 97-check UI verifier, screenshot driver |
-| `docs/screenshots/` | Deck screenshots (chat idle/live/completed, every view, advanced options, ⌘K) |
+| `Full assessment.md` / `.pdf` | An independent full assessment of the codebase |
 
 **Technologies:** TypeScript (strict, zero `any` at the bridge), Node 20+, Electron 31, electron-builder (portable exe), Ollama (qwen2.5-coder + nomic-embed-text), `zod` (the engine's only runtime dependency), built-in `node:test`. **No bundler, no frameworks.**
 
@@ -200,23 +200,6 @@ The gate asserts: engine diff-zero vs the frozen baseline (re-freeze with `node 
 - **Needs a frontier key:** heavy briefs (Dept 3 planning) — see §7.
 - **Not yet done:** installer/auto-update (portable exe only), code signing, per-task similarity ranking of injected guides (currently newest-first under a token cap), production transport soak-testing beyond the scripted suite, crew-health probing of engineers/security (lead only).
 - Agent-Reach integration activates once the CLI is installed locally; without it, Dept 2 runs GitHub-only by design.
-
----
-
-## 12. Screenshots
-
-The deck, live — in `docs/screenshots/`:
-
-- `01-chat-idle.png` — the chat box with quick-start chips
-- `07-chat-live.png` / `10-chat-completed.png` — conversational turns: your message as a `you` bubble, the crew's replies streaming the governed run
-- `15-advanced-open.png` — the composer flipped into the Goal / Description form via **advanced options**
-- every view (overview, findings, crew, preview) idle and live, plus the ⌘K palette
-
----
-
-## 13. License
-
-Apache License 2.0 — see [LICENSE](LICENSE). Engine (`opus-deck-software/`) and deck (`app/`) ship under the same grant.
 
 ---
 

@@ -465,13 +465,9 @@ src/f11/bundle.ts had no coverage guarantee — a single unique-stem file could 
 
 f11's write() mapped .detectorModelId to STATE/findings.json's detector field, but f11's PositionedFinding has no detectorModelId field — it has detector: f.ruleId. The ny type on persistFindings hid the mismatch, causing detector: undefined in persisted findings.
 
-**Fix:** Added PersistedFinding interface to src/f11/types.ts with detector: string. 
-eview-agent.ts maps findings to PersistedFinding[] before calling persistFindings. wiring/index.ts changed persistFindings parameter from 
-eadonly F08Finding[] to 
-eadonly PersistedFinding[] and maps .detector (not .detectorModelId).
+**Fix:** Added PersistedFinding interface to src/f11/types.ts with detector: string. eview-agent.ts maps findings to PersistedFinding[] before calling persistFindings. wiring/index.ts changed persistFindings parameter from eadonly F08Finding[] to eadonly PersistedFinding[] and maps .detector (not .detectorModelId).
 
-**Test:** 
-eview: dirty file → escalation → veto → merge block — finds SEC-001/SEC-004/SEC-006, persists to STATE/findings.json, merge gate consumes them without error (no INVALID_FINDINGS).
+**Test:** eview: dirty file → escalation → veto → merge block — finds SEC-001/SEC-004/SEC-006, persists to STATE/findings.json, merge gate consumes them without error (no INVALID_FINDINGS).
 
 ## Gate
 
@@ -496,16 +492,11 @@ src/f11/bundle.ts had no coverage guarantee — a single unique-stem file could 
 
 **Defect 2 — Findings schema mismatch breaks merge after review**
 
-f11's write() mapped .detectorModelId to STATE/findings.json's detector field, but f11's PositionedFinding has no detectorModelId field — it has 
-uleId which gets mapped to detector. The ny type on persistFindings hid this mismatch, causing detector: undefined in persisted findings.
+f11's write() mapped .detectorModelId to STATE/findings.json's detector field, but f11's PositionedFinding has no detectorModelId field — it has uleId which gets mapped to detector. The ny type on persistFindings hid this mismatch, causing detector: undefined in persisted findings.
 
-**Fix:** Added PersistedFinding interface to src/f11/types.ts with detector: string. 
-eview-agent.ts maps findings to PersistedFinding[] (detector: ruleId) before calling persistFindings. wiring/index.ts changed persistFindings parameter type from 
-eadonly F08Finding[] to 
-eadonly PersistedFinding[] and maps .detector (not .detectorModelId) to 09's detector field.
+**Fix:** Added PersistedFinding interface to src/f11/types.ts with detector: string. eview-agent.ts maps findings to PersistedFinding[] (detector: ruleId) before calling persistFindings. wiring/index.ts changed persistFindings parameter type from eadonly F08Finding[] to eadonly PersistedFinding[] and maps .detector (not .detectorModelId) to 09's detector field.
 
-**Test:** 
-eview: dirty file → escalation → veto → merge block — finds SEC-001/SEC-004/SEC-006, persists to STATE/findings.json, merge gate consumes them without error (no INVALID_FINDINGS).
+**Test:** eview: dirty file → escalation → veto → merge block — finds SEC-001/SEC-004/SEC-006, persists to STATE/findings.json, merge gate consumes them without error (no INVALID_FINDINGS).
 
 **Repair 3 — Coverage check at consumption point (R3):**
 
